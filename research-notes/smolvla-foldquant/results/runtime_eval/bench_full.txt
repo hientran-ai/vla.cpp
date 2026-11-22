@@ -1,0 +1,16 @@
+smolvla-3tasks-baseline [defaults] steps=10: mean 102.4 ms vision 58.7 ms 
+smolvla-3tasks-baseline [defaults] steps=1: mean 70.6 ms vision 57.6 ms 
+smolvla-3tasks-baseline [--flash-attn 1 --mm-prec default] steps=10: mean 75.8 ms vision 44.3 ms 
+smolvla-3tasks-baseline [--flash-attn 1 --mm-prec default] steps=1: mean 53.9 ms vision 44.4 ms 
+smolvla-3tasks-q8_0 [defaults] steps=10: mean 98.0 ms vision 57.8 ms 
+smolvla-3tasks-q8_0 [defaults] steps=1: mean 69.1 ms vision 57.9 ms 
+smolvla-3tasks-q8_0 [--flash-attn 1 --mm-prec default] steps=10: mean 75.8 ms vision 44.3 ms 
+smolvla-3tasks-q8_0 [--flash-attn 1 --mm-prec default] steps=1: mean 54.2 ms vision 44.3 ms 
+smolvla-3tasks-fq-w8a8-full [defaults] steps=10: mean 82.8 ms vision 57.0 ms 
+smolvla-3tasks-fq-w8a8-full [defaults] steps=1: mean 64.6 ms vision 57.2 ms 
+smolvla-3tasks-fq-w8a8-full [--flash-attn 1 --mm-prec default] steps=10: mean 68.5 ms vision 44.2 ms 
+smolvla-3tasks-fq-w8a8-full [--flash-attn 1 --mm-prec default] steps=1: mean 52.1 ms vision 44.9 ms 
+smolvla-3tasks-fq-w4a4g-od8-full [defaults] steps=10: mean 81.1 ms vision 56.7 ms 
+smolvla-3tasks-fq-w4a4g-od8-full [defaults] steps=1: mean 64.0 ms vision 57.1 ms 
+smolvla-3tasks-fq-w4a4g-od8-full [--flash-attn 1 --mm-prec default] steps=10: mean 67.5 ms vision 44.3 ms 
+smolvla-3tasks-fq-w4a4g-od8-full [--flash-attn 1 --mm-prec default] steps=1: mean 51.8 ms vision 45.0 ms 

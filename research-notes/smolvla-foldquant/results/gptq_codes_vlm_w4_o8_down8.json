@@ -1,0 +1,35 @@
+{
+  "scheme": "w4_o8_down8",
+  "bits": {
+    "qkv": 4,
+    "o": 8,
+    "gateup": 4,
+    "down": 8
+  },
+  "rot_block": 64,
+  "calib_frames": [
+    5,
+    15,
+    25,
+    35,
+    45,
+    55,
+    65,
+    75,
+    85,
+    95,
+    105,
+    115,
+    125,
+    135,
+    145,
+    155,
+    165,
+    175,
+    185,
+    195
+  ],
+  "sq": "/home/doris/projects/vla.cpp/research-notes/smolvla-foldquant/results/sq_scales_vlm.npz",
+  "weight_rel_err_mean": 0.1320152959420479,
+  "weight_rel_err_max": 0.1837649643421173
+}

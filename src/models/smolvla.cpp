@@ -33,6 +33,8 @@
 #include "gguf.h"
 #include "backend.h"
 #include "cuda/vla_cuda_ops.h"
+#include "foldquant.h"
+#include "layers/fq_linear.h"
 
 #include "nlohmann/json.hpp"
 
@@ -219,15 +221,20 @@ struct gguf_source : gguf_reader {
 };
 
 struct LayerW {
-    ggml_tensor * Wln_in;
-    ggml_tensor * Wq;
-    ggml_tensor * Wk;
-    ggml_tensor * Wv;
-    ggml_tensor * Wo;
-    ggml_tensor * Wln_post;
-    ggml_tensor * Wgate;
-    ggml_tensor * Wup;
-    ggml_tensor * Wdown;
+    ggml_tensor * Wln_in   = nullptr;
+    ggml_tensor * Wq       = nullptr;
+    ggml_tensor * Wk       = nullptr;
+    ggml_tensor * Wv       = nullptr;
+    ggml_tensor * Wo       = nullptr;
+    ggml_tensor * Wln_post = nullptr;
+    ggml_tensor * Wgate    = nullptr;
+    ggml_tensor * Wup      = nullptr;
+    ggml_tensor * Wdown    = nullptr;
+    // FoldQuant sites (docs/QUANTIZATION.md), VLM layers only. Empty (w == nullptr)
+    // when the file stores the projection as a float weight; the float member
+    // above is then used instead. Graph nodes reference the specs by pointer, so
+    // a LayerW must not move once declared (vlm_layers is sized once).
+    vla::FqLinear fq_q, fq_k, fq_v, fq_o, fq_gate, fq_up, fq_down;
 };
 
 bool expert_self_attn(const Config & cfg, int64_t i) {
@@ -255,6 +262,14 @@ struct SmolVLAModelArch : public ModelArchBase {
     bool                  fused_ops   = false;   // CUDA fused (bit-exact) paths
 
     ggml_type             weight_dtype = GGML_TYPE_BF16;
+
+    // `smolvla.quant.*` of a FoldQuant GGUF.
+    vla::FoldQuantSpec    fq;
+    // Residual widths the FoldQuant sites were padded to (0 = none): the VLM's
+    // 960 -> 1024 and the expert's 720 -> 768 make every K/N fit the integer
+    // kernels' tiles. Zero channels plus the fused RMSNorm's eps * D/P (the
+    // gammas in the file carry the sqrt(D/P)) leave the results unchanged.
+    int64_t               vlm_pad = 0, aex_pad = 0;
 
     ggml_context * ctx_weights = nullptr;
     scratch_ctx vision_scratch;
@@ -678,22 +693,49 @@ ggml_tensor * attn_mlp(ggml_context * ctx, const LayerW & w, ggml_tensor * x_in,
     const float scale = 1.f/std::sqrt(static_cast<float>(cfg.head_dim));
     ggml_tensor * fa = ggml_flash_attn_ext(ctx, Q, K, V, mask, scale, 0.f, 0.f);
     ggml_prec_set_acc(fa, GGML_PREC_F32);
-    ggml_tensor * h1 = ggml_add(ctx, x_in, mm_w(ctx, w.Wo, ggml_reshape_2d(ctx, fa, cfg.q_full_dim, seq)));
+    ggml_tensor * att = ggml_reshape_2d(ctx, fa, cfg.q_full_dim, seq);
+    // FoldQuant o_proj / down_proj take the raw input (no norm); the residual add
+    // rides in the GEMM epilogue. gate/up share one activation node with the
+    // post-attention RMSNorm (folded gamma) fused in.
+    ggml_tensor * h1 = w.fq_o ? vla::fq_linear(ctx, w.fq_o, att, x_in)
+                              : ggml_add(ctx, x_in, mm_w(ctx, w.Wo, att));
 
-    ggml_tensor * x_norm_mlp = rms_norm(ctx, h1, w.Wln_post, cfg.rms_eps);
-    ggml_tensor * inter      = ggml_mul(ctx, ggml_silu(ctx, mm_w(ctx, w.Wgate, x_norm_mlp)),
-                                        mm_w(ctx, w.Wup, x_norm_mlp));
-    return ggml_add(ctx, h1, mm_w(ctx, w.Wdown, inter));
+    ggml_tensor * gate, * up;
+    if (w.fq_gate) {
+        ggml_tensor * xq = vla::fq_act(ctx, w.fq_gate, h1);
+        gate = vla::fq_gemm(ctx, w.fq_gate, xq);
+        up   = vla::fq_gemm(ctx, w.fq_up,   xq);
+    } else {
+        ggml_tensor * x_norm_mlp = rms_norm(ctx, h1, w.Wln_post, cfg.rms_eps);
+        gate = mm_w(ctx, w.Wgate, x_norm_mlp);
+        up   = mm_w(ctx, w.Wup,   x_norm_mlp);
+    }
+    ggml_tensor * inter = ggml_mul(ctx, ggml_silu(ctx, gate), up);
+    return w.fq_down ? vla::fq_linear(ctx, w.fq_down, inter, h1)
+                     : ggml_add(ctx, h1, mm_w(ctx, w.Wdown, inter));
 }
 
 ggml_tensor * build_vlm_layer(ggml_context * ctx, const LayerW & w,
                               ggml_tensor * x_in, ggml_tensor * mask,
                               ggml_tensor * positions, const Config & cfg,
                               ggml_tensor ** k_out, ggml_tensor ** v_out) {
-    ggml_tensor * x_norm = rms_norm(ctx, x_in, w.Wln_in, cfg.rms_eps);
-    ggml_tensor * q_h = ggml_reshape_3d(ctx, mm_w(ctx, w.Wq, x_norm), cfg.head_dim, cfg.n_q_heads,  cfg.n_prefix);
-    ggml_tensor * k_h = ggml_reshape_3d(ctx, mm_w(ctx, w.Wk, x_norm), cfg.head_dim, cfg.n_kv_heads, cfg.n_prefix);
-    *v_out = ggml_reshape_3d(ctx, mm_w(ctx, w.Wv, x_norm), cfg.head_dim, cfg.n_kv_heads, cfg.n_prefix);
+    ggml_tensor * q, * k, * v;
+    if (w.fq_q) {
+        // One activation node (input RMSNorm with the folded gamma fused) feeds
+        // the three INT8/INT4 GEMMs; outputs are plain [N, T] like mm_w's.
+        ggml_tensor * xq = vla::fq_act(ctx, w.fq_q, x_in);
+        q = vla::fq_gemm(ctx, w.fq_q, xq);
+        k = vla::fq_gemm(ctx, w.fq_k, xq);
+        v = vla::fq_gemm(ctx, w.fq_v, xq);
+    } else {
+        ggml_tensor * x_norm = rms_norm(ctx, x_in, w.Wln_in, cfg.rms_eps);
+        q = mm_w(ctx, w.Wq, x_norm);
+        k = mm_w(ctx, w.Wk, x_norm);
+        v = mm_w(ctx, w.Wv, x_norm);
+    }
+    ggml_tensor * q_h = ggml_reshape_3d(ctx, q, cfg.head_dim, cfg.n_q_heads,  cfg.n_prefix);
+    ggml_tensor * k_h = ggml_reshape_3d(ctx, k, cfg.head_dim, cfg.n_kv_heads, cfg.n_prefix);
+    *v_out = ggml_reshape_3d(ctx, v, cfg.head_dim, cfg.n_kv_heads, cfg.n_prefix);
     *k_out = rope(ctx, rope_spec(cfg), k_h, positions);
     return attn_mlp(ctx, w, x_in, rope(ctx, rope_spec(cfg), q_h, positions), *k_out, *v_out, mask, cfg, cfg.n_prefix);
 }
@@ -703,10 +745,21 @@ ggml_tensor * build_expert_self_attn_layer(
     ggml_tensor * x_in, ggml_tensor * cached_K, ggml_tensor * cached_V,
     ggml_tensor * positions_full, ggml_tensor * mask_full, const Config & cfg)
 {
-    ggml_tensor * x_norm = rms_norm(ctx, x_in, w.Wln_in, cfg.rms_eps);
-    ggml_tensor * q_h = ggml_reshape_3d(ctx, mm_w(ctx, w.Wq, x_norm), cfg.head_dim, cfg.n_q_heads,  cfg.n_suffix);
-    ggml_tensor * k_h = ggml_reshape_3d(ctx, mm_w(ctx, w.Wk, x_norm), cfg.head_dim, cfg.n_kv_heads, cfg.n_suffix);
-    ggml_tensor * v_h = ggml_reshape_3d(ctx, mm_w(ctx, w.Wv, x_norm), cfg.head_dim, cfg.n_kv_heads, cfg.n_suffix);
+    ggml_tensor * q, * k, * v;
+    if (w.fq_q) {
+        ggml_tensor * xq = vla::fq_act(ctx, w.fq_q, x_in);   // input RMSNorm fused
+        q = vla::fq_gemm(ctx, w.fq_q, xq);
+        k = vla::fq_gemm(ctx, w.fq_k, xq);
+        v = vla::fq_gemm(ctx, w.fq_v, xq);
+    } else {
+        ggml_tensor * x_norm = rms_norm(ctx, x_in, w.Wln_in, cfg.rms_eps);
+        q = mm_w(ctx, w.Wq, x_norm);
+        k = mm_w(ctx, w.Wk, x_norm);
+        v = mm_w(ctx, w.Wv, x_norm);
+    }
+    ggml_tensor * q_h = ggml_reshape_3d(ctx, q, cfg.head_dim, cfg.n_q_heads,  cfg.n_suffix);
+    ggml_tensor * k_h = ggml_reshape_3d(ctx, k, cfg.head_dim, cfg.n_kv_heads, cfg.n_suffix);
+    ggml_tensor * v_h = ggml_reshape_3d(ctx, v, cfg.head_dim, cfg.n_kv_heads, cfg.n_suffix);
 
     ggml_tensor * K_full = ggml_concat(ctx, cached_K, rope(ctx, rope_spec(cfg), k_h, positions_full), 2);
     ggml_tensor * V_full = ggml_concat(ctx, cached_V, v_h, 2);
@@ -720,8 +773,11 @@ void expert_cross_kv(ggml_context * ctx, const LayerW & w,
                      ggml_tensor ** K_repro, ggml_tensor ** V_repro) {
     ggml_tensor * cK_flat = ggml_reshape_2d(ctx, cached_K, cfg.kv_full_dim, cfg.n_prefix);
     ggml_tensor * cV_flat = ggml_reshape_2d(ctx, cached_V, cfg.kv_full_dim, cfg.n_prefix);
-    *K_repro = ggml_reshape_3d(ctx, mm_w(ctx, w.Wk, cK_flat), cfg.head_dim, cfg.n_kv_heads, cfg.n_prefix);
-    *V_repro = ggml_reshape_3d(ctx, mm_w(ctx, w.Wv, cV_flat), cfg.head_dim, cfg.n_kv_heads, cfg.n_prefix);
+    // FoldQuant: k and v read different inputs (cached K / V), so each has its own act node.
+    ggml_tensor * kp = w.fq_k ? vla::fq_linear(ctx, w.fq_k, cK_flat) : mm_w(ctx, w.Wk, cK_flat);
+    ggml_tensor * vp = w.fq_v ? vla::fq_linear(ctx, w.fq_v, cV_flat) : mm_w(ctx, w.Wv, cV_flat);
+    *K_repro = ggml_reshape_3d(ctx, kp, cfg.head_dim, cfg.n_kv_heads, cfg.n_prefix);
+    *V_repro = ggml_reshape_3d(ctx, vp, cfg.head_dim, cfg.n_kv_heads, cfg.n_prefix);
 }
 
 ggml_tensor * build_expert_cross_attn_layer(
@@ -730,8 +786,9 @@ ggml_tensor * build_expert_cross_attn_layer(
     ggml_tensor * positions_rebased, ggml_tensor * mask_prefix_only,
     const Config & cfg)
 {
-    ggml_tensor * x_norm = rms_norm(ctx, x_in, w.Wln_in, cfg.rms_eps);
-    ggml_tensor * q_h    = ggml_reshape_3d(ctx, mm_w(ctx, w.Wq, x_norm), cfg.head_dim, cfg.n_q_heads, cfg.n_suffix);
+    ggml_tensor * q = w.fq_q ? vla::fq_linear(ctx, w.fq_q, x_in)   // input RMSNorm fused
+                             : mm_w(ctx, w.Wq, rms_norm(ctx, x_in, w.Wln_in, cfg.rms_eps));
+    ggml_tensor * q_h    = ggml_reshape_3d(ctx, q, cfg.head_dim, cfg.n_q_heads, cfg.n_suffix);
     return attn_mlp(ctx, w, x_in, rope(ctx, rope_spec(cfg), q_h, positions_rebased), K_repro, V_repro,
                     mask_prefix_only, cfg, cfg.n_suffix);
 }
@@ -823,6 +880,29 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
             std::printf("vla(smolvla): flash attention = on (SYCL default; --flash-attn 0 to disable)\n");
         }
         m->fused_ops = enable_fused_ops("smolvla", b.is_cuda);
+
+        if (use_gguf) {
+            m->fq = foldquant_parse(gst, "smolvla");
+            if (!foldquant_check_backend("vla(smolvla)", b, m->fq, opts.weight_dtype.has_value()))
+                return nullptr;
+            if (m->fq.present && m->fq.llm.dequant) {
+                // The shared WeightLoader's dequant mode is not wired into this
+                // model's own loader yet; refuse rather than run something else.
+                std::fprintf(stderr, "vla(smolvla): FoldQuant dequant mode (backend without integer kernels or "
+                                     "VLA_FQ_DEQUANT=1) is not supported for SmolVLA; run on CUDA or CPU\n");
+                return nullptr;
+            }
+            if (m->fq.present) {
+                // SmolVLA extension: the residual width the sites were padded to
+                // (research-notes/smolvla-foldquant/export_fq_gguf.py), 0 = none.
+                auto pad_key = [&](const char * k) -> int64_t { return gst.has(k) ? (int64_t) gst.u32(k) : 0; };
+                m->vlm_pad = pad_key("smolvla.quant.llm_pad_to");
+                m->aex_pad = pad_key("smolvla.quant.action_pad_to");
+                if (m->vlm_pad || m->aex_pad)
+                    std::printf("vla(smolvla): FoldQuant padded widths: VLM %lld, expert %lld (0 = unpadded)\n",
+                                (long long) m->vlm_pad, (long long) m->aex_pad);
+            }
+        }
     }
     vram_probe(m->backend, "after backend init");
 
@@ -986,69 +1066,196 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
                                m->mm_fc, {cfg.hidden, c4}});
     }
 
+    // FoldQuant sites of the VLM (docs/QUANTIZATION.md): `vlm.blk.{i}.<proj>.weight`
+    // as I8 codes [K_pack, N] plus `.wscale` F32[N]. The specs mirror fill_specs()
+    // in src/foldquant.cpp (this model has its own loader, not WeightLoader).
+    struct PendingFq { std::string site; ggml_tensor * w; ggml_tensor * wscale; };
+    std::vector<PendingFq> pending_fq;
+    bool fq_err = false;
+    // action: an expert site. Its width is read off the shape (codes [K] = W8,
+    // [K/2] = W4); a W4 site's activation width is the module's, W8 sites run A8.
+    auto fq_site = [&](int i, const char * proj, const char * key, ggml_tensor * gamma,
+                       int64_t K_expect, int64_t N_expect, bool action = false, float eps = 0.0f) -> FqLinear {
+        FqLinear r;
+        if (!m->fq.present)
+            return r;
+        const FqModuleSpec & mod = action ? m->fq.action : m->fq.llm;
+        char sb[128]; std::snprintf(sb, sizeof(sb), "%s.blk.%d.%s", action ? "aex" : "vlm", i, proj);
+        const std::string site = sb;
+        const ggml_tensor * meta = gst.meta((site + ".weight").c_str());
+        if (!meta || meta->type != GGML_TYPE_I8)
+            return r;   // float in this file: the caller declares the stock weight
+        int wb, ab;
+        if (action) {
+            wb = meta->ne[0] == K_expect ? 8 : 2 * meta->ne[0] == K_expect ? 4 : 0;
+            ab = wb == 4 ? mod.abits : 8;
+        } else {
+            wb = mod.wbits_for(key);
+            ab = mod.abits_for(key);
+        }
+        const int64_t K = wb == 4 ? 2 * meta->ne[0] : meta->ne[0], N = meta->ne[1];
+        const ggml_tensor * sm = gst.meta((site + ".wscale").c_str());
+        if ((wb != 8 && wb != 4) || (ab != 8 && ab != 4) || ggml_n_dims(meta) != 2 || K != K_expect ||
+            N != N_expect || K % 64 || N % 64 || !sm || sm->type != GGML_TYPE_F32 || sm->ne[0] != N ||
+            gst.meta((site + ".ascale").c_str()) || (gamma && gamma->ne[0] != K)) {
+            std::fprintf(stderr, "vla(smolvla): malformed FoldQuant site %s (W%dA%d K=%lld N=%lld, expected K=%lld N=%lld)\n",
+                         site.c_str(), wb, ab, (long long) K, (long long) N, (long long) K_expect, (long long) N_expect);
+            fq_err = true;
+            return r;
+        }
+        r.w      = ggml_new_tensor_2d(ctx, GGML_TYPE_I8, meta->ne[0], N);
+        r.wscale = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, N);
+        ggml_set_name(r.w, (site + ".weight").c_str());
+        ggml_set_name(r.wscale, (site + ".wscale").c_str());
+        r.gamma           = gamma;
+        r.act.K           = K;
+        r.act.abits       = ab;
+        r.act.rot_block   = fq_rot_block_for(K, mod.rot_block);
+        r.act.fold_before = mod.fold_before;
+        r.act.has_gamma   = gamma != nullptr;
+        r.act.has_ascale  = false;
+        r.act.clip        = ab == 4 ? m->fq.llm.clip : 1.0f;
+        r.act.eps         = gamma ? eps : 0.0f;
+        r.gemm.K          = K;
+        r.gemm.N          = N;
+        r.gemm.wbits      = wb;
+        r.heads_off       = mod.no_heads;
+        if (r.act.rot_block > 64) {
+            std::fprintf(stderr, "vla(smolvla): %s: rotation block %d > 64\n", site.c_str(), r.act.rot_block);
+            fq_err = true;
+            r.w = nullptr;
+            return r;
+        }
+        pending_fq.push_back({site, r.w, r.wscale});
+        return r;
+    };
+
+    // A padded module must have every site quantized: its float path is not padded.
+    auto all_fq = [&](const LayerW & w, bool self_or_vlm) {
+        bool ok = w.fq_q && w.fq_o && w.fq_gate && w.fq_up && w.fq_down;
+        if (self_or_vlm) ok = ok && w.fq_k && w.fq_v;
+        return ok;
+    };
+
+    const int64_t Hv    = m->vlm_pad ? m->vlm_pad : cfg.hidden;   // VLM residual width as stored
+    const float   eps_v = cfg.rms_eps * (float) ((double) cfg.hidden / (double) Hv);
     m->vlm_layers.resize(cfg.n_layers);
+    int n_fq_sites = 0;
     for (int i=0; i<cfg.n_layers; ++i) {
         LayerW & w = m->vlm_layers[i];
-        w.Wln_in   = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, cfg.hidden);
-        w.Wq       = ggml_new_tensor_2d(ctx, wdt, cfg.hidden, cfg.q_full_dim);
-        w.Wk       = ggml_new_tensor_2d(ctx, wdt, cfg.hidden, cfg.kv_full_dim);
-        w.Wv       = ggml_new_tensor_2d(ctx, wdt, cfg.hidden, cfg.kv_full_dim);
-        w.Wo       = ggml_new_tensor_2d(ctx, wdt, cfg.q_full_dim, cfg.hidden);
-        w.Wln_post = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, cfg.hidden);
-        w.Wgate    = ggml_new_tensor_2d(ctx, wdt, cfg.hidden,       cfg.intermediate);
-        w.Wup      = ggml_new_tensor_2d(ctx, wdt, cfg.hidden,       cfg.intermediate);
-        w.Wdown    = ggml_new_tensor_2d(ctx, wdt, cfg.intermediate, cfg.hidden);
+        w.Wln_in   = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, Hv);
+        w.Wln_post = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, Hv);
+        // Site keys follow FoldQuant's site_bits vocabulary: qkv | o | gateup | down.
+        w.fq_q    = fq_site(i, "attn_q",   "qkv",    w.Wln_in,   Hv,               cfg.q_full_dim,   false, eps_v);
+        w.fq_k    = fq_site(i, "attn_k",   "qkv",    w.Wln_in,   Hv,               cfg.kv_full_dim,  false, eps_v);
+        w.fq_v    = fq_site(i, "attn_v",   "qkv",    w.Wln_in,   Hv,               cfg.kv_full_dim,  false, eps_v);
+        w.fq_o    = fq_site(i, "attn_o",   "o",      nullptr,    cfg.q_full_dim,   Hv);
+        w.fq_gate = fq_site(i, "ffn_gate", "gateup", w.Wln_post, Hv,               cfg.intermediate, false, eps_v);
+        w.fq_up   = fq_site(i, "ffn_up",   "gateup", w.Wln_post, Hv,               cfg.intermediate, false, eps_v);
+        w.fq_down = fq_site(i, "ffn_down", "down",   nullptr,    cfg.intermediate, Hv);
+        // Sites that share an activation node must be quantized together.
+        if ((bool) w.fq_q != (bool) w.fq_k || (bool) w.fq_q != (bool) w.fq_v || (bool) w.fq_gate != (bool) w.fq_up) {
+            std::fprintf(stderr, "vla(smolvla): FoldQuant layer %d: q/k/v (and gate/up) must all be quantized or all float\n", i);
+            fq_err = true;
+        }
+        if (m->vlm_pad && !fq_err && !all_fq(w, true)) {
+            std::fprintf(stderr, "vla(smolvla): VLM layer %d: a padded VLM needs every site quantized\n", i);
+            fq_err = true;
+        }
+        for (const FqLinear * s : {&w.fq_q, &w.fq_k, &w.fq_v, &w.fq_o, &w.fq_gate, &w.fq_up, &w.fq_down})
+            n_fq_sites += (bool) *s;
 
         char p[256]; std::snprintf(p, sizeof(p),
                                    "model.vlm_with_expert.vlm.model.text_model.layers.%d.", i);
         const std::string pf = p;
-        pending_f32.push_back({pf + "input_layernorm.weight",          w.Wln_in,   {cfg.hidden}});
-        pending_f32.push_back({pf + "self_attn.q_proj.weight",         w.Wq,       {cfg.q_full_dim,  cfg.hidden}});
-        pending_f32.push_back({pf + "self_attn.k_proj.weight",         w.Wk,       {cfg.kv_full_dim, cfg.hidden}});
-        pending_f32.push_back({pf + "self_attn.v_proj.weight",         w.Wv,       {cfg.kv_full_dim, cfg.hidden}});
-        pending_f32.push_back({pf + "self_attn.o_proj.weight",         w.Wo,       {cfg.hidden,      cfg.q_full_dim}});
-        pending_f32.push_back({pf + "post_attention_layernorm.weight", w.Wln_post, {cfg.hidden}});
-        pending_f32.push_back({pf + "mlp.gate_proj.weight",            w.Wgate,    {cfg.intermediate, cfg.hidden}});
-        pending_f32.push_back({pf + "mlp.up_proj.weight",              w.Wup,      {cfg.intermediate, cfg.hidden}});
-        pending_f32.push_back({pf + "mlp.down_proj.weight",            w.Wdown,    {cfg.hidden,       cfg.intermediate}});
+        pending_f32.push_back({pf + "input_layernorm.weight",          w.Wln_in,   {Hv}});
+        pending_f32.push_back({pf + "post_attention_layernorm.weight", w.Wln_post, {Hv}});
+        auto gemm = [&](ggml_tensor *& t, const FqLinear & fq, const char * hf, int64_t ne0, int64_t ne1) {
+            if (fq)
+                return;
+            t = ggml_new_tensor_2d(ctx, wdt, ne0, ne1);
+            pending_f32.push_back({pf + hf, t, {ne1, ne0}});
+        };
+        gemm(w.Wq,    w.fq_q,    "self_attn.q_proj.weight", cfg.hidden,       cfg.q_full_dim);
+        gemm(w.Wk,    w.fq_k,    "self_attn.k_proj.weight", cfg.hidden,       cfg.kv_full_dim);
+        gemm(w.Wv,    w.fq_v,    "self_attn.v_proj.weight", cfg.hidden,       cfg.kv_full_dim);
+        gemm(w.Wo,    w.fq_o,    "self_attn.o_proj.weight", cfg.q_full_dim,   cfg.hidden);
+        gemm(w.Wgate, w.fq_gate, "mlp.gate_proj.weight",    cfg.hidden,       cfg.intermediate);
+        gemm(w.Wup,   w.fq_up,   "mlp.up_proj.weight",      cfg.hidden,       cfg.intermediate);
+        gemm(w.Wdown, w.fq_down, "mlp.down_proj.weight",    cfg.intermediate, cfg.hidden);
     }
+    if (fq_err)
+        return nullptr;
+    const int n_fq_vlm = n_fq_sites;
 
+    const int64_t He    = m->aex_pad ? m->aex_pad : cfg.expert_h;   // expert residual width as stored
+    const float   eps_e = cfg.rms_eps * (float) ((double) cfg.expert_h / (double) He);
     m->expert_layers.resize(cfg.n_layers);
     for (int i=0; i<cfg.n_layers; ++i) {
         LayerW & w = m->expert_layers[i];
         const bool self_attn = expert_self_attn(cfg, i);
-        w.Wln_in   = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, cfg.expert_h);
-        w.Wq       = ggml_new_tensor_2d(ctx, wdt, cfg.expert_h, cfg.q_full_dim);
+        w.Wln_in   = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, He);
+        w.Wln_post = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, He);
+        // Self-attn layers: q/k/v share the input-norm activation. Cross-attn
+        // layers: q reads the norm, k and v each read the VLM's cached K / V
+        // (kv_full_dim wide, no norm), so they are separate activation nodes.
+        w.fq_q = fq_site(i, "attn_q", "qkv", w.Wln_in, He, cfg.q_full_dim, true, eps_e);
         if (self_attn) {
-            w.Wk = ggml_new_tensor_2d(ctx, wdt, cfg.expert_h,    cfg.kv_full_dim);
-            w.Wv = ggml_new_tensor_2d(ctx, wdt, cfg.expert_h,    cfg.kv_full_dim);
+            w.fq_k = fq_site(i, "attn_k", "qkv", w.Wln_in, He, cfg.kv_full_dim, true, eps_e);
+            w.fq_v = fq_site(i, "attn_v", "qkv", w.Wln_in, He, cfg.kv_full_dim, true, eps_e);
         } else {
-            w.Wk = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, cfg.kv_full_dim, cfg.kv_full_dim);
-            w.Wv = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, cfg.kv_full_dim, cfg.kv_full_dim);
+            w.fq_k = fq_site(i, "attn_k", "kv",  nullptr,  cfg.kv_full_dim, cfg.kv_full_dim, true);
+            w.fq_v = fq_site(i, "attn_v", "kv",  nullptr,  cfg.kv_full_dim, cfg.kv_full_dim, true);
         }
-        w.Wo       = ggml_new_tensor_2d(ctx, wdt, cfg.q_full_dim, cfg.expert_h);
-        w.Wln_post = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, cfg.expert_h);
-        w.Wgate    = ggml_new_tensor_2d(ctx, wdt, cfg.expert_h,     cfg.expert_inter);
-        w.Wup      = ggml_new_tensor_2d(ctx, wdt, cfg.expert_h,     cfg.expert_inter);
-        w.Wdown    = ggml_new_tensor_2d(ctx, wdt, cfg.expert_inter, cfg.expert_h);
+        w.fq_o    = fq_site(i, "attn_o",   "o",      nullptr,    cfg.q_full_dim,   He, true);
+        w.fq_gate = fq_site(i, "ffn_gate", "gateup", w.Wln_post, He, cfg.expert_inter, true, eps_e);
+        w.fq_up   = fq_site(i, "ffn_up",   "gateup", w.Wln_post, He, cfg.expert_inter, true, eps_e);
+        w.fq_down = fq_site(i, "ffn_down", "down",   nullptr,    cfg.expert_inter, He, true);
+        if ((self_attn && ((bool) w.fq_q != (bool) w.fq_k || (bool) w.fq_q != (bool) w.fq_v)) ||
+            (!self_attn && (bool) w.fq_k != (bool) w.fq_v) || (bool) w.fq_gate != (bool) w.fq_up) {
+            std::fprintf(stderr, "vla(smolvla): FoldQuant expert layer %d: sites sharing an input must all be quantized or all float\n", i);
+            fq_err = true;
+        }
+        if (m->aex_pad && !fq_err && !all_fq(w, true)) {
+            std::fprintf(stderr, "vla(smolvla): expert layer %d: a padded expert needs every site quantized\n", i);
+            fq_err = true;
+        }
+        for (const FqLinear * s : {&w.fq_q, &w.fq_k, &w.fq_v, &w.fq_o, &w.fq_gate, &w.fq_up, &w.fq_down})
+            n_fq_sites += (bool) *s;
 
         char p[256]; std::snprintf(p, sizeof(p),
                                    "model.vlm_with_expert.lm_expert.layers.%d.", i);
         const std::string pf = p;
-        pending_f32.push_back({pf + "input_layernorm.weight",  w.Wln_in, {cfg.expert_h}});
-        pending_f32.push_back({pf + "self_attn.q_proj.weight", w.Wq,     {cfg.q_full_dim, cfg.expert_h}});
+        pending_f32.push_back({pf + "input_layernorm.weight",          w.Wln_in,   {He}});
+        pending_f32.push_back({pf + "post_attention_layernorm.weight", w.Wln_post, {He}});
+        auto gemm = [&](ggml_tensor *& t, const FqLinear & fq, const char * hf, ggml_type type, int64_t ne0, int64_t ne1) {
+            if (fq)
+                return;
+            t = ggml_new_tensor_2d(ctx, type, ne0, ne1);
+            pending_f32.push_back({pf + hf, t, {ne1, ne0}});
+        };
+        gemm(w.Wq, w.fq_q, "self_attn.q_proj.weight", wdt, cfg.expert_h, cfg.q_full_dim);
         if (self_attn) {
-            pending_f32.push_back({pf + "self_attn.k_proj.weight", w.Wk, {cfg.kv_full_dim, cfg.expert_h}});
-            pending_f32.push_back({pf + "self_attn.v_proj.weight", w.Wv, {cfg.kv_full_dim, cfg.expert_h}});
+            gemm(w.Wk, w.fq_k, "self_attn.k_proj.weight", wdt, cfg.expert_h, cfg.kv_full_dim);
+            gemm(w.Wv, w.fq_v, "self_attn.v_proj.weight", wdt, cfg.expert_h, cfg.kv_full_dim);
         } else {
-            pending_f32.push_back({pf + "self_attn.k_proj.weight", w.Wk, {cfg.kv_full_dim, cfg.kv_full_dim}});
-            pending_f32.push_back({pf + "self_attn.v_proj.weight", w.Wv, {cfg.kv_full_dim, cfg.kv_full_dim}});
+            gemm(w.Wk, w.fq_k, "self_attn.k_proj.weight", GGML_TYPE_F32, cfg.kv_full_dim, cfg.kv_full_dim);
+            gemm(w.Wv, w.fq_v, "self_attn.v_proj.weight", GGML_TYPE_F32, cfg.kv_full_dim, cfg.kv_full_dim);
         }
-        pending_f32.push_back({pf + "self_attn.o_proj.weight",         w.Wo,       {cfg.expert_h, cfg.q_full_dim}});
-        pending_f32.push_back({pf + "post_attention_layernorm.weight", w.Wln_post, {cfg.expert_h}});
-        pending_f32.push_back({pf + "mlp.gate_proj.weight",            w.Wgate,    {cfg.expert_inter, cfg.expert_h}});
-        pending_f32.push_back({pf + "mlp.up_proj.weight",              w.Wup,      {cfg.expert_inter, cfg.expert_h}});
-        pending_f32.push_back({pf + "mlp.down_proj.weight",            w.Wdown,    {cfg.expert_h, cfg.expert_inter}});
+        gemm(w.Wo,    w.fq_o,    "self_attn.o_proj.weight", wdt, cfg.q_full_dim,   cfg.expert_h);
+        gemm(w.Wgate, w.fq_gate, "mlp.gate_proj.weight",    wdt, cfg.expert_h,     cfg.expert_inter);
+        gemm(w.Wup,   w.fq_up,   "mlp.up_proj.weight",      wdt, cfg.expert_h,     cfg.expert_inter);
+        gemm(w.Wdown, w.fq_down, "mlp.down_proj.weight",    wdt, cfg.expert_inter, cfg.expert_h);
+    }
+    if (fq_err)
+        return nullptr;
+    if (m->fq.present) {
+        if (n_fq_sites == 0) {
+            std::fprintf(stderr, "vla(smolvla): FoldQuant GGUF but no site is stored as I8\n");
+            return nullptr;
+        }
+        std::printf("vla(smolvla): FoldQuant sites: %d VLM, %d action expert (vision and connector stay float)\n",
+                    n_fq_vlm, n_fq_sites - n_fq_vlm);
     }
     m->Wnorm_expert = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, cfg.expert_h);
     pending_f32.push_back({"model.vlm_with_expert.lm_expert.norm.weight",
@@ -1115,7 +1322,7 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
         for (const auto * layers : {&m->vlm_layers, &m->expert_layers})
             for (const LayerW & w : *layers)
                 for (ggml_tensor * t : {w.Wq, w.Wk, w.Wv, w.Wo, w.Wgate, w.Wup, w.Wdown})
-                    if (t->type == GGML_TYPE_BF16) {
+                    if (t && t->type == GGML_TYPE_BF16) {   // null: a FoldQuant site
                         retype(t, GGML_TYPE_F32);
                         widened.insert(t);
                     }
@@ -1180,6 +1387,19 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
             return nullptr;
         ggml_backend_tensor_set(p.t, hbuf.data(), 0, hbuf.size());
     }
+    for (auto & p : pending_fq) {
+        std::vector<uint8_t> codes(ggml_nbytes(p.w));
+        if (!gst.read_packed(p.site + ".weight", codes.data(), GGML_TYPE_I8, codes.size()))
+            return nullptr;
+        ggml_backend_tensor_set(p.w, codes.data(), 0, codes.size());
+        const std::vector<float> ws = gst.read_f32((p.site + ".wscale").c_str());
+        if ((int64_t) ws.size() != p.wscale->ne[0]) {
+            std::fprintf(stderr, "vla(smolvla): %s.wscale has %zu entries, expected %lld\n",
+                         p.site.c_str(), ws.size(), (long long) p.wscale->ne[0]);
+            return nullptr;
+        }
+        ggml_backend_tensor_set(p.wscale, ws.data(), 0, ws.size() * sizeof(float));
+    }
 
     {
         const float dt = -1.f/static_cast<float>(cfg.num_steps);
@@ -1239,6 +1459,8 @@ void build_graph(SmolVLAModelArch * m, ggml_context * ctx, SmolVLAModelArch::Mai
     io.v_cache.resize(cfg.n_layers);
     {
         ggml_tensor * h = prefix_embs;
+        if (m->vlm_pad > cfg.hidden)   // FoldQuant padded VLM: zero channels up to vlm_pad
+            h = ggml_pad(ctx, h, (int) (m->vlm_pad - cfg.hidden), 0, 0, 0);
         for (int i=0; i<cfg.n_layers; ++i) {
             h = build_vlm_layer(ctx, m->vlm_layers[i], h, mask_prefill_f16, io.pos_prefill,
                                 cfg, &io.k_cache[i], &io.v_cache[i]);
@@ -1274,6 +1496,8 @@ void build_graph(SmolVLAModelArch * m, ggml_context * ctx, SmolVLAModelArch::Mai
         ggml_tensor * action_time_in = ggml_concat(ctx, action_emb, m->time_bcasts[step], 0);
         ggml_tensor * mlp1           = linear(ctx, m->W_at1, m->b_at1, action_time_in);
         ggml_tensor * h              = linear(ctx, m->W_at2, m->b_at2, ggml_silu(ctx, mlp1));
+        if (m->aex_pad > cfg.expert_h)   // FoldQuant padded expert: zero channels up to aex_pad
+            h = ggml_pad(ctx, h, (int) (m->aex_pad - cfg.expert_h), 0, 0, 0);
         for (int li=0; li<cfg.n_layers; ++li) {
             if (expert_self_attn(cfg, li)) {
                 h = build_expert_self_attn_layer(ctx, m->expert_layers[li], h, K[li], V[li],
@@ -1284,6 +1508,8 @@ void build_graph(SmolVLAModelArch * m, ggml_context * ctx, SmolVLAModelArch::Mai
                                                   io.pos_rebased, mask_pfx_only_f16, cfg);
             }
         }
+        if (m->aex_pad > cfg.expert_h)   // the pad channels are 0; the final norm sees the real width
+            h = ggml_cont(ctx, ggml_view_2d(ctx, h, cfg.expert_h, cfg.n_suffix, h->nb[1], 0));
         ggml_tensor * v_t = linear(ctx, m->W_aout, m->b_aout, rms_norm(ctx, h, m->Wnorm_expert, cfg.rms_eps));
         x_t = ggml_add(ctx, x_t, ggml_scale(ctx, v_t, dt));
     }

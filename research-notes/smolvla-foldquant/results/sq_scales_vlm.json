@@ -1,0 +1,30 @@
+{
+  "calib_frames": [
+    5,
+    15,
+    25,
+    35,
+    45,
+    55,
+    65,
+    75,
+    85,
+    95,
+    105,
+    115,
+    125,
+    135,
+    145,
+    155,
+    165,
+    175,
+    185,
+    195
+  ],
+  "alpha": 0.4,
+  "dataset": "hungho77/so101-left_arm_task_red_cube_out_of_pot_into_the_orange_hollow_cube",
+  "revision": "3eab5b85634d5dcd7c3d870560feebf25c4e3750",
+  "episode": 0,
+  "checkpoint": "/home/doris/vinrobototics/vla.cpp-official/models/hf-so101-left-arm-3tasks",
+  "n_vectors": 48
+}

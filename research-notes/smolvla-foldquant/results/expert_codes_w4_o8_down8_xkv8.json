@@ -1,0 +1,710 @@
+{
+  "sites": {
+    "aex.blk.0.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.16124
+    },
+    "aex.blk.0.attn_k": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.1611
+    },
+    "aex.blk.0.attn_v": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.16147
+    },
+    "aex.blk.0.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.0084
+    },
+    "aex.blk.0.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.16172
+    },
+    "aex.blk.0.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.16168
+    },
+    "aex.blk.0.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00991
+    },
+    "aex.blk.1.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.16224
+    },
+    "aex.blk.1.attn_k": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.00949
+    },
+    "aex.blk.1.attn_v": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.01026
+    },
+    "aex.blk.1.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00845
+    },
+    "aex.blk.1.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.16488
+    },
+    "aex.blk.1.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.16498
+    },
+    "aex.blk.1.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.01008
+    },
+    "aex.blk.2.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.16693
+    },
+    "aex.blk.2.attn_k": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.16497
+    },
+    "aex.blk.2.attn_v": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.1664
+    },
+    "aex.blk.2.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00887
+    },
+    "aex.blk.2.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.16711
+    },
+    "aex.blk.2.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.16786
+    },
+    "aex.blk.2.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.01028
+    },
+    "aex.blk.3.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.16727
+    },
+    "aex.blk.3.attn_k": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.00943
+    },
+    "aex.blk.3.attn_v": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.00979
+    },
+    "aex.blk.3.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.0085
+    },
+    "aex.blk.3.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.16841
+    },
+    "aex.blk.3.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.16846
+    },
+    "aex.blk.3.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.01021
+    },
+    "aex.blk.4.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.16897
+    },
+    "aex.blk.4.attn_k": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.16671
+    },
+    "aex.blk.4.attn_v": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.16763
+    },
+    "aex.blk.4.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00925
+    },
+    "aex.blk.4.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17001
+    },
+    "aex.blk.4.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17008
+    },
+    "aex.blk.4.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.01029
+    },
+    "aex.blk.5.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.16999
+    },
+    "aex.blk.5.attn_k": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.00948
+    },
+    "aex.blk.5.attn_v": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.00974
+    },
+    "aex.blk.5.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00868
+    },
+    "aex.blk.5.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17078
+    },
+    "aex.blk.5.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17169
+    },
+    "aex.blk.5.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.01026
+    },
+    "aex.blk.6.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.17109
+    },
+    "aex.blk.6.attn_k": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.17224
+    },
+    "aex.blk.6.attn_v": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.17141
+    },
+    "aex.blk.6.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00913
+    },
+    "aex.blk.6.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17238
+    },
+    "aex.blk.6.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17204
+    },
+    "aex.blk.6.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.01038
+    },
+    "aex.blk.7.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.17198
+    },
+    "aex.blk.7.attn_k": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.00933
+    },
+    "aex.blk.7.attn_v": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.00997
+    },
+    "aex.blk.7.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00906
+    },
+    "aex.blk.7.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17321
+    },
+    "aex.blk.7.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17336
+    },
+    "aex.blk.7.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.01034
+    },
+    "aex.blk.8.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.17492
+    },
+    "aex.blk.8.attn_k": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.17616
+    },
+    "aex.blk.8.attn_v": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.17634
+    },
+    "aex.blk.8.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00931
+    },
+    "aex.blk.8.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17465
+    },
+    "aex.blk.8.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17556
+    },
+    "aex.blk.8.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.01049
+    },
+    "aex.blk.9.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.17551
+    },
+    "aex.blk.9.attn_k": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.00955
+    },
+    "aex.blk.9.attn_v": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.00953
+    },
+    "aex.blk.9.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00885
+    },
+    "aex.blk.9.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17523
+    },
+    "aex.blk.9.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17564
+    },
+    "aex.blk.9.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.01042
+    },
+    "aex.blk.10.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.17546
+    },
+    "aex.blk.10.attn_k": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.17412
+    },
+    "aex.blk.10.attn_v": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.175
+    },
+    "aex.blk.10.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00905
+    },
+    "aex.blk.10.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17505
+    },
+    "aex.blk.10.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17489
+    },
+    "aex.blk.10.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.0105
+    },
+    "aex.blk.11.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.1756
+    },
+    "aex.blk.11.attn_k": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.00952
+    },
+    "aex.blk.11.attn_v": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.00939
+    },
+    "aex.blk.11.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00916
+    },
+    "aex.blk.11.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.1754
+    },
+    "aex.blk.11.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17575
+    },
+    "aex.blk.11.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.01051
+    },
+    "aex.blk.12.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.17671
+    },
+    "aex.blk.12.attn_k": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.17744
+    },
+    "aex.blk.12.attn_v": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.17517
+    },
+    "aex.blk.12.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00887
+    },
+    "aex.blk.12.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17414
+    },
+    "aex.blk.12.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17434
+    },
+    "aex.blk.12.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.01036
+    },
+    "aex.blk.13.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.17508
+    },
+    "aex.blk.13.attn_k": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.0093
+    },
+    "aex.blk.13.attn_v": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.00948
+    },
+    "aex.blk.13.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00876
+    },
+    "aex.blk.13.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17442
+    },
+    "aex.blk.13.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.1747
+    },
+    "aex.blk.13.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.01027
+    },
+    "aex.blk.14.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.17324
+    },
+    "aex.blk.14.attn_k": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.17263
+    },
+    "aex.blk.14.attn_v": {
+      "K": 768,
+      "N": 320,
+      "bits": 4,
+      "rel_err": 0.17417
+    },
+    "aex.blk.14.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00868
+    },
+    "aex.blk.14.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.1711
+    },
+    "aex.blk.14.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.17096
+    },
+    "aex.blk.14.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00964
+    },
+    "aex.blk.15.attn_q": {
+      "K": 768,
+      "N": 960,
+      "bits": 4,
+      "rel_err": 0.16969
+    },
+    "aex.blk.15.attn_k": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.00913
+    },
+    "aex.blk.15.attn_v": {
+      "K": 320,
+      "N": 320,
+      "bits": 8,
+      "rel_err": 0.00941
+    },
+    "aex.blk.15.attn_o": {
+      "K": 960,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00822
+    },
+    "aex.blk.15.ffn_gate": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.1676
+    },
+    "aex.blk.15.ffn_up": {
+      "K": 768,
+      "N": 2048,
+      "bits": 4,
+      "rel_err": 0.16737
+    },
+    "aex.blk.15.ffn_down": {
+      "K": 2048,
+      "N": 768,
+      "bits": 8,
+      "rel_err": 0.00921
+    }
+  },
+  "tag": "w4_o8_down8_xkv8",
+  "pad": [
+    720,
+    768
+  ],
+  "rot_block": 64,
+  "alpha": 0.4,
+  "calib_frames": [
+    5,
+    15,
+    25,
+    35,
+    45,
+    55,
+    65,
+    75,
+    85,
+    95,
+    105,
+    115,
+    125,
+    135,
+    145,
+    155,
+    165,
+    175,
+    185,
+    195
+  ],
+  "eps_scale": 0.9375,
+  "gamma_scale": 0.9682458365518543,
+  "weight_rel_err_mean": 0.10179928571428572,
+  "weight_rel_err_max": 0.17744,
+  "n_sites": 112
+}

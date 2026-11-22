@@ -1,0 +1,28 @@
+== smolvla-3tasks-baseline.gguf [] run1
+smolvla-3tasks-baseline.gguf: min 98.3 ms  mean 100.1 ms  p50 100.0 ms  p90 101.9 ms  vision 57.6 ms  (2 views, 512x512, 48 tokens, 20 reps)
+== smolvla-3tasks-baseline.gguf [] run2
+smolvla-3tasks-baseline.gguf: min 97.2 ms  mean 98.4 ms  p50 98.6 ms  p90 99.1 ms  vision 56.8 ms  (2 views, 512x512, 48 tokens, 20 reps)
+== smolvla-3tasks-q8_0.gguf [] run1
+smolvla-3tasks-q8_0.gguf: min 94.4 ms  mean 95.6 ms  p50 95.6 ms  p90 96.1 ms  vision 56.3 ms  (2 views, 512x512, 48 tokens, 20 reps)
+== smolvla-3tasks-q8_0.gguf [] run2
+smolvla-3tasks-q8_0.gguf: min 94.9 ms  mean 95.6 ms  p50 95.4 ms  p90 96.4 ms  vision 56.2 ms  (2 views, 512x512, 48 tokens, 20 reps)
+== smolvla-3tasks-fq-w8a8.gguf [] run1
+vla(smolvla): 112 FoldQuant VLM sites (vision, connector and action expert stay float)
+smolvla-3tasks-fq-w8a8.gguf: min 93.2 ms  mean 94.6 ms  p50 94.6 ms  p90 95.4 ms  vision 56.4 ms  (2 views, 512x512, 48 tokens, 20 reps)
+== smolvla-3tasks-fq-w8a8.gguf [] run2
+vla(smolvla): 112 FoldQuant VLM sites (vision, connector and action expert stay float)
+smolvla-3tasks-fq-w8a8.gguf: min 93.4 ms  mean 94.4 ms  p50 94.4 ms  p90 95.0 ms  vision 56.3 ms  (2 views, 512x512, 48 tokens, 20 reps)
+== smolvla-3tasks-baseline.gguf [--flash-attn 1 --mm-prec default] run1
+smolvla-3tasks-baseline.gguf: min 74.3 ms  mean 75.0 ms  p50 75.1 ms  p90 75.5 ms  vision 43.9 ms  (2 views, 512x512, 48 tokens, 20 reps)
+== smolvla-3tasks-baseline.gguf [--flash-attn 1 --mm-prec default] run2
+smolvla-3tasks-baseline.gguf: min 74.4 ms  mean 74.9 ms  p50 74.8 ms  p90 75.4 ms  vision 43.9 ms  (2 views, 512x512, 48 tokens, 20 reps)
+== smolvla-3tasks-q8_0.gguf [--flash-attn 1 --mm-prec default] run1
+smolvla-3tasks-q8_0.gguf: min 74.3 ms  mean 75.5 ms  p50 75.5 ms  p90 75.9 ms  vision 44.1 ms  (2 views, 512x512, 48 tokens, 20 reps)
+== smolvla-3tasks-q8_0.gguf [--flash-attn 1 --mm-prec default] run2
+smolvla-3tasks-q8_0.gguf: min 74.6 ms  mean 75.7 ms  p50 75.7 ms  p90 76.2 ms  vision 44.1 ms  (2 views, 512x512, 48 tokens, 20 reps)
+== smolvla-3tasks-fq-w8a8.gguf [--flash-attn 1 --mm-prec default] run1
+vla(smolvla): 112 FoldQuant VLM sites (vision, connector and action expert stay float)
+smolvla-3tasks-fq-w8a8.gguf: min 73.5 ms  mean 74.2 ms  p50 74.1 ms  p90 74.7 ms  vision 43.9 ms  (2 views, 512x512, 48 tokens, 20 reps)
+== smolvla-3tasks-fq-w8a8.gguf [--flash-attn 1 --mm-prec default] run2
+vla(smolvla): 112 FoldQuant VLM sites (vision, connector and action expert stay float)
+smolvla-3tasks-fq-w8a8.gguf: min 73.5 ms  mean 74.3 ms  p50 74.3 ms  p90 74.7 ms  vision 44.1 ms  (2 views, 512x512, 48 tokens, 20 reps)

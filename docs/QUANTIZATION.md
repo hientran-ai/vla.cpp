@@ -68,6 +68,33 @@ encoders and decoders stay float in every scheme.
 `K` and `N` must be multiples of 64 at every site. A site whose shape does not
 qualify must be left float by the exporter.
 
+Sites of SmolVLA (KV prefix `smolvla`), both on the LLM recipe (the norm before
+q/k/v and gate/up carries the folded SmoothQuant gain, down's vector is folded
+into up's rows, no `ascale`):
+
+- VLM: `vlm.blk.{i}.{attn_q, attn_k, attn_v, attn_o, ffn_gate, ffn_up, ffn_down}`.
+- Action expert: `aex.blk.{i}.{...}`, same names. On a cross-attention layer
+  `attn_k` / `attn_v` read the VLM's cached K / V (no norm), so each has its own
+  activation node; `attn_q` reads the input norm.
+
+SmolVLA's widths (VLM 960, expert 720) miss the integer kernels' tiles (INT8
+mma: `K % 128`, INT4 mma: `K % 256`; the contract's 64 for the expert), so its
+exporter pads the residual stream with zero channels. The padding is exact:
+the norm gains in the file are `gamma * sqrt(D/P)` (0 on the pad), the runtime
+scales the fused RMSNorm's eps by `D/P`, and o / down have zero output rows, so
+the pad channels stay 0. Extra keys, read only by `src/models/smolvla.cpp`:
+
+| Key | Type | Meaning |
+|---|---|---|
+| `llm_pad_to` | u32 | VLM residual width the sites and norms were padded to (1024), 0 = none |
+| `action_pad_to` | u32 | expert residual width (768), 0 = none |
+| `action_site_bits` | str | provenance; the loader reads each expert site's width off its shape (`ne0 = K` W8, `K/2` W4), and a W4 site runs at `action_act_bits` |
+
+A padded module must have every site quantized. The exporter and the
+calibration scripts are in `research-notes/smolvla-foldquant/` (`calib_sq.py`,
+`calib_gptq.py`, `calib_expert.py`, `export_fq_gguf.py`); vision and the
+connector stay float.
+
 ## Metadata
 
 All keys are prefixed `<arch>.quant.` (e.g. `gr00t_n1_7.quant.method`).
@@ -339,5 +366,7 @@ weights into L2 (opt-in; measured slower on Orin).
    same file layout otherwise. The CUDA GEMM runs the CPU reference for these
    sites until the nibble-unpacking kernel lands.
 3. W4A4: INT4 activations with `act_clip_ratio`.
-4. Other families: GR00T N1.5 and pi0.5 are wired; pi0, SmolVLA and Evo-1 are not
+4. Other families: GR00T N1.5, pi0.5 and SmolVLA (CUDA and CPU; padded widths,
+   see above; no dequant mode yet) are wired; pi0 and Evo-1 are not
    (per-module validation taps and dense rotations are also still open).
+   SmolVLA's W4A8 sites have no CUDA kernel (CPU reference, CUDA graphs off).
