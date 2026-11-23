@@ -1,0 +1,74 @@
+{
+  "label": "smolvla-clean",
+  "bench_args": [
+    "--ckpt",
+    "~/.cache/vla/vrfai/smolvla-libero-gguf/smolvla-libero.gguf",
+    "--images",
+    "2",
+    "--size",
+    "512"
+  ],
+  "started": "2026-11-20 11:29:03",
+  "screen": {
+    "defaults": {
+      "min": 112.4,
+      "mean": 113.4,
+      "p50": 113.7,
+      "p90": 114.1,
+      "vision": 56.2,
+      "ok": true,
+      "vram_mib": 2071.0,
+      "rss_mib": 876.5,
+      "max_temp": 51.0,
+      "min_clk_busy": 1890.0
+    },
+    "fa+mmdef": {
+      "min": 90.9,
+      "mean": 91.8,
+      "p50": 91.7,
+      "p90": 92.7,
+      "vision": 43.6,
+      "ok": true,
+      "vram_mib": 1235.0,
+      "rss_mib": 826.64453125,
+      "max_temp": 49.0,
+      "min_clk_busy": 1837.0
+    }
+  },
+  "full_defaults": {
+    "min": 111.2,
+    "mean": 112.2,
+    "p50": 112.1,
+    "p90": 112.9,
+    "vision": 55.7,
+    "ok": true,
+    "vram_mib": 2071.0,
+    "rss_mib": 890.53125,
+    "max_temp": 56.0,
+    "min_clk_busy": 1425.0,
+    "all_means": [
+      112.2,
+      112.8,
+      113.5
+    ]
+  },
+  "fastest": {
+    "flags": "fa+mmdef",
+    "min": 90.4,
+    "mean": 91.5,
+    "p50": 91.5,
+    "p90": 92.1,
+    "vision": 43.3,
+    "ok": true,
+    "vram_mib": 1235.0,
+    "rss_mib": 826.7890625,
+    "max_temp": 60.0,
+    "min_clk_busy": 1680.0,
+    "all_means": [
+      91.5,
+      92.2,
+      92.2
+    ]
+  },
+  "finished": "2026-11-20 11:29:36"
+}

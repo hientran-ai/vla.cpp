@@ -1,0 +1,146 @@
+{
+  "label": "smolvla",
+  "bench_args": [
+    "--ckpt",
+    "~/.cache/vla/vrfai/smolvla-libero-gguf/smolvla-libero.gguf",
+    "--images",
+    "2",
+    "--size",
+    "512"
+  ],
+  "started": "2026-11-19 14:44:01",
+  "screen": {
+    "defaults": {
+      "min": 111.2,
+      "mean": 116.0,
+      "p50": 112.1,
+      "p90": 124.6,
+      "vision": 59.3,
+      "ok": true,
+      "vram_mib": 2019.0,
+      "rss_mib": 890.12109375,
+      "max_temp": 57.0,
+      "min_clk_busy": 1492.0
+    },
+    "fa": {
+      "min": 99.5,
+      "mean": 104.6,
+      "p50": 101.8,
+      "p90": 112.2,
+      "vision": 46.2,
+      "ok": true,
+      "vram_mib": 2003.0,
+      "rss_mib": 817.3984375,
+      "max_temp": 53.0,
+      "min_clk_busy": 1425.0
+    },
+    "mmdef": {
+      "min": 104.9,
+      "mean": 106.3,
+      "p50": 105.9,
+      "p90": 107.9,
+      "vision": 56.0,
+      "ok": true,
+      "vram_mib": 1303.0,
+      "rss_mib": 899.49609375,
+      "max_temp": 58.0,
+      "min_clk_busy": 1897.0
+    },
+    "fa+mmdef": {
+      "min": 90.4,
+      "mean": 91.8,
+      "p50": 90.6,
+      "p90": 94.2,
+      "vision": 44.1,
+      "ok": true,
+      "vram_mib": 1235.0,
+      "rss_mib": 826.77734375,
+      "max_temp": 57.0,
+      "min_clk_busy": 1425.0
+    },
+    "bf16": {
+      "min": 131.2,
+      "mean": 131.9,
+      "p50": 131.4,
+      "p90": 132.7,
+      "vision": 55.6,
+      "ok": true,
+      "vram_mib": 1313.0,
+      "rss_mib": 906.4140625,
+      "max_temp": 58.0,
+      "min_clk_busy": 1560.0
+    },
+    "bf16+fa": {
+      "min": 118.5,
+      "mean": 119.6,
+      "p50": 118.6,
+      "p90": 121.8,
+      "vision": 44.3,
+      "ok": true,
+      "vram_mib": 1243.0,
+      "rss_mib": 833.3671875,
+      "max_temp": 60.0,
+      "min_clk_busy": 1425.0
+    },
+    "f16": {
+      "min": 132.5,
+      "mean": 133.8,
+      "p50": 133.5,
+      "p90": 135.0,
+      "vision": 57.3,
+      "ok": true,
+      "vram_mib": 1317.0,
+      "rss_mib": 786.453125,
+      "max_temp": 60.0,
+      "min_clk_busy": 1657.0
+    },
+    "f16+fa": {
+      "min": 116.3,
+      "mean": 116.8,
+      "p50": 116.8,
+      "p90": 117.4,
+      "vision": 40.1,
+      "ok": true,
+      "vram_mib": 1241.0,
+      "rss_mib": 716.59375,
+      "max_temp": 61.0,
+      "min_clk_busy": 1425.0
+    }
+  },
+  "full_defaults": {
+    "min": 111.1,
+    "mean": 112.8,
+    "p50": 112.6,
+    "p90": 113.7,
+    "vision": 55.7,
+    "ok": true,
+    "vram_mib": 2071.0,
+    "rss_mib": 890.12109375,
+    "max_temp": 66.0,
+    "min_clk_busy": 1725.0,
+    "all_means": [
+      113.3,
+      114.5,
+      112.8
+    ]
+  },
+  "fastest": {
+    "flags": "fa+mmdef",
+    "min": 91.6,
+    "mean": 92.3,
+    "p50": 92.3,
+    "p90": 92.9,
+    "vision": 43.7,
+    "ok": true,
+    "vram_mib": 1235.0,
+    "rss_mib": 826.87890625,
+    "max_temp": 66.0,
+    "min_clk_busy": 1425.0,
+    "all_means": [
+      92.3,
+      92.6,
+      92.6
+    ]
+  },
+  "finished": "2026-11-19 14:44:55"
+}
