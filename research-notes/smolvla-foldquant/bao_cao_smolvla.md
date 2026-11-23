@@ -6,9 +6,9 @@ Cập nhật 2026-11-23. Checkpoint SmolVLA 3 task cho SO-101 (`hf-so101-left-ar
 
 | Cấu hình (flag robot) | Latency | Vision | Lệch tay so với bf16 | File |
 |---|--:|--:|--:|--:|
-| bf16 (binary gốc) | 75,8 ms | 44 ms | 0 | 815 MB |
-| stock Q8_0 (robot đang dùng) | 75,8 ms | 44 ms | 0,116° | 657 MB |
-| FQ W8A8 VLM + expert | 68,5 ms | 44 ms | 0,117° | 574 MB |
+| bf16 (binary gốc) | 75,8 ms | 47 ms | 0 | 815 MB |
+| stock Q8_0 (robot đang dùng) | 75,8 ms | — | 0,116° | 657 MB |
+| FQ W8A8 VLM + expert | 68,5 ms | 47 ms | 0,117° | 574 MB |
 | + vision dùng kernel gộp có sẵn cùng flash attention | 59,5 ms | 33 ms | 0,112° | 574 MB |
 | **+ vision W8A8 (FoldQuant)** | **51,8 ms** | **25 ms** | **0,144°** | **478 MB** |
 
@@ -20,7 +20,7 @@ Cách đo:
 - File: MB = 10⁶ byte.
 - Latency: `vla-bench`, 2 view 512×512, 48 token, `--flash-attn 1 --mm-prec default` (cờ của web console robot).
 - Độ lệch: replay 20 frame thật (task 1, episode 0) qua `vla-server` bằng client LeRobot, so với action tham chiếu bf16, noise cố định.
-- Laptop dao động khoảng ±2 ms giữa các đợt đo do nhiệt. Các dòng trong cùng một bảng đo cùng đợt.
+- Laptop dao động khoảng ±2 ms giữa các đợt đo do nhiệt. Ba dòng đầu của bảng tóm tắt đo trên binary gốc (22/11); hai dòng cuối đo trên binary mới (23/11). Trên binary mới, bf16 chạy 67,2 ms, nên một phần chênh giữa dòng 3 và dòng 4 đến từ khác đợt đo, không chỉ từ kernel gộp.
 
 ## Tiến độ theo các task được giao
 
@@ -72,7 +72,7 @@ Nhận xét:
 
 ### Tối ưu vision không cần quantize
 
-- **Profile vision 44 ms:**
+- **Profile vision (`vla-bench` 47 ms, trong đó GPU bận 44 ms):**
   - 41% là các phép lặt vặt (cộng bias, LayerNorm, GELU, đổi kiểu, copy);
   - 40% là GEMM;
   - 13% là attention.
@@ -141,15 +141,12 @@ Nhận xét:
 ## Việc tiếp theo
 
 1. **Thử robot:** Q8_0 sync-50 (mốc), FQ W8A8 + vision W8A8 sync-50, rồi async 0,5 và 0,7. Mỗi cấu hình 3 task × khoảng 10 lần.
-2. Đưa vào repo (chờ duyệt). Code hiện có:
-   - commit local `64dd576` (FoldQuant VLM + expert);
-   - patch vision và W4A8 (`vla-cpp-vision-w4a8.patch`);
-   - client gửi uint8.
+2. Đưa vào repo chính (chờ duyệt). Code đã đẩy lên nhánh `research/smolvla-fq-runtime` của fork: `64dd576` (FoldQuant VLM + expert) và `924e98a` (vision, W4A8 trên GPU, heuristic tile). Client gửi uint8 chưa sửa trong client robot.
 3. Kernel W4A8 thật, nếu cần cho Jetson.
 
 ## Phụ lục (ngay bên dưới)
 
-File đính kèm riêng: video video đính kèm (so sánh lệnh khớp tay sync-50 và async 0,5) và patch code `vla-cpp-vision-w4a8.patch` (vision gộp + flash, vision W8A8, W4A8 trên GPU, heuristic tile INT8; áp lên commit `64dd576` FoldQuant VLM + expert, chưa push).
+File đính kèm riêng: video `sim_sync_vs_async.mp4` (so sánh lệnh khớp tay sync-50 và async 0,5). Code ở nhánh `research/smolvla-fq-runtime` của fork (https://github.com/hientran-ai/vla.cpp/tree/research/smolvla-fq-runtime): commit `64dd576` (FoldQuant VLM + expert) và `924e98a` (vision gộp + flash, vision W8A8, W4A8 trên GPU, heuristic tile INT8).
 
 | | Nội dung |
 |---|---|
@@ -286,7 +283,7 @@ Tách theo phần (flag robot; đo lại với `--num-steps 1` và `10`):
 - Đã kiểm tra qua console khi chưa cắm phần cứng:
   - warmup và replay 20 frame của `fq_w8a8` khớp tuyệt đối với reference (`ref_max_diff` 0,0), round-trip p50 khoảng 93 ms;
   - `q8_0` vẫn khớp reference cũ (0,0).
-- Code: commit local `64dd576` trên nhánh `research/smolvla-fq-runtime` (worktree `~/projects/vla.cpp-fq`), chưa push.
+- Code: commit local `64dd576` trên nhánh `research/smolvla-fq-runtime` (worktree `~/projects/vla.cpp-fq`), đã push lên fork ngày 23/11.
 
 ### 7. Hướng tiếp theo (trạng thái 23/11)
 
@@ -517,7 +514,7 @@ Nhận xét:
 
 | Nội dung | Đường dẫn |
 |---|---|
-| Patch runtime (so với worktree `vla.cpp-fq`) | `vision/vla-cpp-vision-w4a8.patch` (`smolvla.cpp`, `fq_gemm_mma.cu`) |
+| Patch runtime (so với worktree `vla.cpp-fq`) | Đã commit thành `924e98a` trên nhánh `research/smolvla-fq-runtime` (`smolvla.cpp`, `fq_gemm_mma.cu`) |
 | Calibration và export vision | `vision/calib_vision.py`, `vision/export_vision_fq.py`, `vision/calib_vision.{npz,json}` |
 | GGUF đề xuất | `vision/smolvla-fq-w8a8-full-vit-sq.gguf` |
 | GGUF W4A8 | `w4a8/smolvla-fq-w4a8g-od8-full{,-vit-sq}.gguf` |
