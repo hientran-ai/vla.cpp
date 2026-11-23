@@ -1,0 +1,12 @@
+{
+  "out": "/home/doris/so101-work/vision/smolvla-fq-w8a8-full-vit-rtn.gguf",
+  "vision_sites": 73,
+  "ascale_sites": 0,
+  "bits": {
+    "4": 0,
+    "8": 73
+  },
+  "weight_rel_err_mean": 0.007934962373788226,
+  "weight_rel_err_max": 0.009584905579686165,
+  "bytes": 477957504
+}

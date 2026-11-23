@@ -1,0 +1,12 @@
+{
+  "out": "smolvla-fq-w8a8-full-vit-sq-noconn.gguf",
+  "vision_sites": 72,
+  "ascale_sites": 12,
+  "bits": {
+    "4": 0,
+    "8": 72
+  },
+  "weight_rel_err_mean": 0.007921142109100603,
+  "weight_rel_err_max": 0.009584905579686165,
+  "bytes": 489898176
+}

@@ -255,6 +255,14 @@ struct SmolVLAModelArch : public ModelArchBase {
     float   vit_ln_eps = 1e-6f;
     SigLipTower   vit;
     ggml_tensor * mm_fc = nullptr;
+    // FoldQuant sites of the vision tower (research extension, ~/so101-work):
+    // `vit.blk.{i}.{attn_q,attn_k,attn_v,attn_o,fc1,fc2}` and `mm.fc`, I8 codes +
+    // `.wscale` (+ `.ascale` for fc2 and the connector, whose inputs come out of
+    // GELU / the pixel shuffle and cannot take a folded SmoothQuant). q/k/v and
+    // fc1 read LayerNorm outputs whose SmoothQuant is folded into ln{1,2}.{w,b}.
+    struct VitFq { vla::FqLinear q, k, v, o, fc1, fc2; };
+    std::vector<VitFq> vit_fq;     // empty: float vision
+    vla::FqLinear      mm_fq;      // connector
 
     ggml_backend_t        backend     = nullptr;
     ggml_backend_buffer_t weight_buf  = nullptr;
@@ -348,6 +356,41 @@ ggml_tensor * build_siglip_layer(ggml_context * C, const EncCfg & c, const EncBl
     }
     ggml_tensor * h1 = ggml_add(C, x, linear(C, w.Wo, w.bo, att));
     return ggml_add(C, h1, ffn_gelu(C, w.Wfc1, w.bfc1, w.Wfc2, w.bfc2, layer_norm(C, h1, w.ln2w, w.ln2b, c.ln_eps)));
+}
+
+// The same layer with its six projections as FoldQuant sites (research extension).
+// LayerNorms stay float (their SmoothQuant is folded into ln{1,2}.{w,b} in the
+// file); q/k/v share one activation node; o and fc2 fold the residual add into
+// the GEMM epilogue; fc2's activation node also applies GELU (and the ascale).
+ggml_tensor * build_siglip_layer_fq(ggml_context * C, const EncCfg & c, const EncBlockW & w,
+                                    const vla::FqLinear & q, const vla::FqLinear & k, const vla::FqLinear & v,
+                                    const vla::FqLinear & o, const vla::FqLinear & fc1, const vla::FqLinear & fc2,
+                                    ggml_tensor * x, int64_t seq, bool fused) {
+    const float scale = 1.0f/std::sqrt((float) c.head_dim);
+    auto ln = [&](ggml_tensor * t, ggml_tensor * g, ggml_tensor * b) {
+        return fused ? vla::fused_ln(C, t, g, b, c.ln_eps, false, false) : layer_norm(C, t, g, b, c.ln_eps);
+    };
+    ggml_tensor * xq = vla::fq_act(C, q, ln(x, w.ln1w, w.ln1b));
+    // With fq_set_heads (loader) the GEMM epilogue writes [hd, T, heads] directly.
+    auto heads_of = [&](const vla::FqLinear & s) {
+        ggml_tensor * y = vla::fq_gemm(C, s, xq);
+        return s.gemm.heads ? vla::fq_head_view(C, y, s, 0, seq) : to_heads(C, y, c.head_dim, c.heads, seq);
+    };
+    ggml_tensor * Q = heads_of(q), * K = heads_of(k), * V = heads_of(v);   // V as [hd, T, heads]
+    ggml_tensor * att;
+    if (vla::flash_attn_enabled()) {
+        ggml_tensor * fa = ggml_flash_attn_ext(C, Q, vla::fa_kv(C, K), vla::fa_kv(C, V), nullptr, scale, 0.0f, 0.0f);
+        ggml_prec_set_acc(fa, GGML_PREC_F32);
+        att = ggml_reshape_2d(C, fa, c.hidden, seq);
+    } else {
+        att = attention(C, Q, K, ggml_cont(C, ggml_permute(C, V, 1, 0, 2, 3)), nullptr, scale, c.hidden, seq);
+    }
+    ggml_tensor * h1 = vla::fq_gemm(C, o, vla::fq_act(C, o, ggml_is_contiguous(att) ? att : ggml_cont(C, att)), x);
+    ggml_tensor * g  = vla::fq_gemm(C, fc1, vla::fq_act(C, fc1, ln(h1, w.ln2w, w.ln2b)));
+    ggml_tensor * gq = vla::fq_act_glu(C, fc2, g, nullptr, vla::FusedGlu::Gelu);
+    if (!gq)
+        gq = vla::fq_act(C, fc2, ggml_gelu(C, g));
+    return vla::fq_gemm(C, fc2, gq, h1);
 }
 
 void set_derived_config(Config & cfg) {
@@ -1022,6 +1065,13 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
     pending_f32.push_back({"model.state_proj.weight", m->Wstate, {cfg.hidden, cfg.max_state_dim}});
     pending_f32.push_back({"model.state_proj.bias",   m->bstate, {cfg.hidden}});
 
+    // Vision projections stored as FoldQuant I8 codes (research extension).
+    auto vit_i8 = [&](const char * gguf_name) {
+        if (!use_gguf)
+            return false;
+        const ggml_tensor * t = gst.meta(gguf_name);
+        return t && t->type == GGML_TYPE_I8;
+    };
     // Vision tower weights (SigLIP-B/16 encoder + single-linear pixel-shuffle connector).
     {
         const int64_t H = m->vit_hidden, FF = m->vit_inter, P = m->vit_patch;
@@ -1046,30 +1096,54 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
             const std::string pf = pb;
             w.ln1w = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H); w.ln1b = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H);
             w.ln2w = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H); w.ln2b = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H);
-            w.Wq = ggml_new_tensor_2d(ctx, wdt, H, H); w.bq = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H);
-            w.Wk = ggml_new_tensor_2d(ctx, wdt, H, H); w.bk = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H);
-            w.Wv = ggml_new_tensor_2d(ctx, wdt, H, H); w.bv = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H);
-            w.Wo = ggml_new_tensor_2d(ctx, wdt, H, H); w.bo = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H);
-            w.Wfc1 = ggml_new_tensor_2d(ctx, wdt, H, FF);  w.bfc1 = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, FF);
-            w.Wfc2 = ggml_new_tensor_2d(ctx, wdt, FF, H);  w.bfc2 = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H);
+            w.bq = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H);
+            w.bk = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H);
+            w.bv = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H);
+            w.bo = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H);
+            w.bfc1 = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, FF);
+            w.bfc2 = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, H);
+            // A projection stored as FoldQuant I8 codes gets no float weight;
+            // its FqLinear is declared below, once the FQ loader exists.
+            char gb[96];
+            auto decl = [&](ggml_tensor *& W, const char * proj, int64_t K, int64_t N, const char * hf) {
+                std::snprintf(gb, sizeof(gb), "vit.blk.%lld.%s.weight", (long long) i, proj);
+                if (vit_i8(gb))
+                    return;
+                W = ggml_new_tensor_2d(ctx, wdt, K, N);
+                pending_f32.push_back({pf + hf, W, {N, K}});
+            };
+            decl(w.Wq,   "attn_q", H,  H,  "self_attn.q_proj.weight");
+            decl(w.Wk,   "attn_k", H,  H,  "self_attn.k_proj.weight");
+            decl(w.Wv,   "attn_v", H,  H,  "self_attn.v_proj.weight");
+            decl(w.Wo,   "attn_o", H,  H,  "self_attn.out_proj.weight");
+            decl(w.Wfc1, "fc1",    H,  FF, "mlp.fc1.weight");
+            decl(w.Wfc2, "fc2",    FF, H,  "mlp.fc2.weight");
             pending_f32.push_back({pf + "layer_norm1.weight", w.ln1w, {H}}); pending_f32.push_back({pf + "layer_norm1.bias", w.ln1b, {H}});
             pending_f32.push_back({pf + "layer_norm2.weight", w.ln2w, {H}}); pending_f32.push_back({pf + "layer_norm2.bias", w.ln2b, {H}});
-            pending_f32.push_back({pf + "self_attn.q_proj.weight", w.Wq, {H, H}}); pending_f32.push_back({pf + "self_attn.q_proj.bias", w.bq, {H}});
-            pending_f32.push_back({pf + "self_attn.k_proj.weight", w.Wk, {H, H}}); pending_f32.push_back({pf + "self_attn.k_proj.bias", w.bk, {H}});
-            pending_f32.push_back({pf + "self_attn.v_proj.weight", w.Wv, {H, H}}); pending_f32.push_back({pf + "self_attn.v_proj.bias", w.bv, {H}});
-            pending_f32.push_back({pf + "self_attn.out_proj.weight", w.Wo, {H, H}}); pending_f32.push_back({pf + "self_attn.out_proj.bias", w.bo, {H}});
-            pending_f32.push_back({pf + "mlp.fc1.weight", w.Wfc1, {FF, H}}); pending_f32.push_back({pf + "mlp.fc1.bias", w.bfc1, {FF}});
-            pending_f32.push_back({pf + "mlp.fc2.weight", w.Wfc2, {H, FF}}); pending_f32.push_back({pf + "mlp.fc2.bias", w.bfc2, {H}});
+            pending_f32.push_back({pf + "self_attn.q_proj.bias", w.bq, {H}});
+            pending_f32.push_back({pf + "self_attn.k_proj.bias", w.bk, {H}});
+            pending_f32.push_back({pf + "self_attn.v_proj.bias", w.bv, {H}});
+            pending_f32.push_back({pf + "self_attn.out_proj.bias", w.bo, {H}});
+            pending_f32.push_back({pf + "mlp.fc1.bias", w.bfc1, {FF}});
+            pending_f32.push_back({pf + "mlp.fc2.bias", w.bfc2, {H}});
         }
-        m->mm_fc = ggml_new_tensor_2d(ctx, wdt, c4, cfg.hidden);
-        pending_f32.push_back({"model.vlm_with_expert.vlm.model.connector.modality_projection.proj.weight",
-                               m->mm_fc, {cfg.hidden, c4}});
+        if (!vit_i8("mm.fc.weight")) {
+            m->mm_fc = ggml_new_tensor_2d(ctx, wdt, c4, cfg.hidden);
+            pending_f32.push_back({"model.vlm_with_expert.vlm.model.connector.modality_projection.proj.weight",
+                                   m->mm_fc, {cfg.hidden, c4}});
+        }
     }
 
     // FoldQuant sites of the VLM (docs/QUANTIZATION.md): `vlm.blk.{i}.<proj>.weight`
     // as I8 codes [K_pack, N] plus `.wscale` F32[N]. The specs mirror fill_specs()
     // in src/foldquant.cpp (this model has its own loader, not WeightLoader).
-    struct PendingFq { std::string site; ggml_tensor * w; ggml_tensor * wscale; };
+    // unpack4: a W4A8 site. No CUDA kernel takes 4-bit weights with 8-bit
+    // activations, so its nibble codes are widened to INT8 at load and the site
+    // runs the W8A8 kernel: the integer dot products (codes in [-7, 7] times
+    // INT8 activations, INT32 accumulate) and scales are exactly W4A8's.
+    struct PendingFq { std::string site; ggml_tensor * w; ggml_tensor * wscale; ggml_tensor * ascale = nullptr;
+                       bool unpack4 = false; };
+    int n_w4a8_unpacked = 0;
     std::vector<PendingFq> pending_fq;
     bool fq_err = false;
     // action: an expert site. Its width is read off the shape (codes [K] = W8,
@@ -1103,10 +1177,12 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
             fq_err = true;
             return r;
         }
-        r.w      = ggml_new_tensor_2d(ctx, GGML_TYPE_I8, meta->ne[0], N);
+        const bool w4a8 = wb == 4 && ab == 8 && !std::getenv("VLA_W4A8_CPUREF");
+        r.w      = ggml_new_tensor_2d(ctx, GGML_TYPE_I8, w4a8 ? K : meta->ne[0], N);
         r.wscale = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, N);
         ggml_set_name(r.w, (site + ".weight").c_str());
         ggml_set_name(r.wscale, (site + ".wscale").c_str());
+        if (w4a8) { wb = 8; ++n_w4a8_unpacked; }
         r.gamma           = gamma;
         r.act.K           = K;
         r.act.abits       = ab;
@@ -1126,9 +1202,89 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
             r.w = nullptr;
             return r;
         }
-        pending_fq.push_back({site, r.w, r.wscale});
+        pending_fq.push_back({site, r.w, r.wscale, nullptr, w4a8});
         return r;
     };
+
+    // Vision FoldQuant sites (research extension). W8 or W4 read off the code
+    // width; activations A8 (smolvla.quant.vision_act_bits may say 4). An
+    // `.ascale` F32[K] is divided out of the activation at runtime (fc2: GELU
+    // output, connector: pixel-shuffled rows). Rotation block 64, fold order
+    // "before" (ascale, then rotate), as the action-expert recipe.
+    const int vit_abits = (use_gguf && gst.has("smolvla.quant.vision_act_bits"))
+                          ? (int) gst.u32("smolvla.quant.vision_act_bits") : 8;
+    auto vit_site = [&](const std::string & site, int64_t K_expect, int64_t N_expect, ggml_tensor * bias) -> FqLinear {
+        FqLinear r;
+        const ggml_tensor * meta = use_gguf ? gst.meta((site + ".weight").c_str()) : nullptr;
+        if (!meta || meta->type != GGML_TYPE_I8)
+            return r;
+        const int wb = meta->ne[0] == K_expect ? 8 : 2 * meta->ne[0] == K_expect ? 4 : 0;
+        const int ab = wb == 8 ? 8 : vit_abits;
+        const int64_t K = K_expect, N = meta->ne[1];
+        const ggml_tensor * sm = gst.meta((site + ".wscale").c_str());
+        const ggml_tensor * am = gst.meta((site + ".ascale").c_str());
+        if (!wb || ggml_n_dims(meta) != 2 || N != N_expect || K % 64 || N % 64 || !sm || sm->type != GGML_TYPE_F32 ||
+            sm->ne[0] != N || (am && (am->type != GGML_TYPE_F32 || am->ne[0] != K))) {
+            std::fprintf(stderr, "vla(smolvla): malformed vision FoldQuant site %s\n", site.c_str());
+            fq_err = true;
+            return r;
+        }
+        const bool w4a8 = wb == 4 && ab == 8 && !std::getenv("VLA_W4A8_CPUREF");
+        r.w      = ggml_new_tensor_2d(ctx, GGML_TYPE_I8, w4a8 ? K : meta->ne[0], N);
+        r.wscale = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, N);
+        ggml_set_name(r.w, (site + ".weight").c_str());
+        ggml_set_name(r.wscale, (site + ".wscale").c_str());
+        if (am) {
+            r.ascale = ggml_new_tensor_1d(ctx, GGML_TYPE_F32, K);
+            ggml_set_name(r.ascale, (site + ".ascale").c_str());
+        }
+        r.bias            = bias;
+        r.act.K           = K;
+        r.act.abits       = ab;
+        r.act.rot_block   = fq_rot_block_for(K, 64);
+        r.act.fold_before = true;
+        r.act.has_gamma   = false;
+        r.act.has_ascale  = am != nullptr;
+        r.act.clip        = 1.0f;
+        r.gemm.K          = K;
+        r.gemm.N          = N;
+        r.gemm.wbits      = w4a8 ? 8 : wb;
+        if (w4a8) ++n_w4a8_unpacked;
+        pending_fq.push_back({site, r.w, r.wscale, r.ascale, w4a8});
+        return r;
+    };
+    {
+        const int64_t H = m->vit_hidden, FF = m->vit_inter;
+        int n_vit = 0;
+        std::vector<SmolVLAModelArch::VitFq> vf(m->vit_layers);
+        for (int64_t i=0; i<m->vit_layers; ++i) {
+            const EncBlockW & w = m->vit.enc.blk[i];
+            const std::string p = "vit.blk." + std::to_string(i) + ".";
+            SmolVLAModelArch::VitFq & s = vf[i];
+            s.q   = vit_site(p + "attn_q", H,  H,  w.bq);
+            s.k   = vit_site(p + "attn_k", H,  H,  w.bk);
+            s.v   = vit_site(p + "attn_v", H,  H,  w.bv);
+            s.o   = vit_site(p + "attn_o", H,  H,  w.bo);
+            s.fc1 = vit_site(p + "fc1",    H,  FF, w.bfc1);
+            s.fc2 = vit_site(p + "fc2",    FF, H,  w.bfc2);
+            const int hd = (int) (H / m->vit_heads), nh = (int) m->vit_heads;
+            vla::fq_set_heads(s.q, hd, nh, 0u);
+            vla::fq_set_heads(s.k, hd, nh, 0u);
+            vla::fq_set_heads(s.v, hd, nh, 0u);
+            const int k = (bool) s.q + (bool) s.k + (bool) s.v + (bool) s.o + (bool) s.fc1 + (bool) s.fc2;
+            if (k != 0 && k != 6) {
+                std::fprintf(stderr, "vla(smolvla): vision layer %lld: all six projections must be FoldQuant or none\n",
+                             (long long) i);
+                fq_err = true;
+            }
+            n_vit += k;
+        }
+        m->mm_fq = vit_site("mm.fc", H * m->vit_scale * m->vit_scale, cfg.hidden, nullptr);
+        if (n_vit)   // layers without sites run the float block (mixed precision)
+            m->vit_fq = std::move(vf);
+        if (n_vit || m->mm_fq)
+            std::printf("vla(smolvla): FoldQuant vision sites: %d tower + %d connector\n", n_vit, (int) (bool) m->mm_fq);
+    }
 
     // A padded module must have every site quantized: its float path is not padded.
     auto all_fq = [&](const LayerW & w, bool self_or_vlm) {
@@ -1387,10 +1543,21 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
             return nullptr;
         ggml_backend_tensor_set(p.t, hbuf.data(), 0, hbuf.size());
     }
+    if (n_w4a8_unpacked)
+        std::printf("vla(smolvla): %d W4A8 sites widened to INT8 codes at load (W8A8 kernel, exact W4A8 math; "
+                    "VLA_W4A8_CPUREF=1 keeps the 4-bit CPU reference)\n", n_w4a8_unpacked);
     for (auto & p : pending_fq) {
         std::vector<uint8_t> codes(ggml_nbytes(p.w));
-        if (!gst.read_packed(p.site + ".weight", codes.data(), GGML_TYPE_I8, codes.size()))
+        if (p.unpack4) {
+            const int64_t K = p.w->ne[0], N = p.w->ne[1];
+            std::vector<uint8_t> packed((size_t) (K / 2) * N);
+            if (!gst.read_packed(p.site + ".weight", packed.data(), GGML_TYPE_I8, packed.size()))
+                return nullptr;
+            for (int64_t n = 0; n < N; ++n)
+                vla::fqref::unpack_nibbles((const int8_t *) packed.data() + n * (K / 2), K, (int8_t *) codes.data() + n * K);
+        } else if (!gst.read_packed(p.site + ".weight", codes.data(), GGML_TYPE_I8, codes.size())) {
             return nullptr;
+        }
         ggml_backend_tensor_set(p.w, codes.data(), 0, codes.size());
         const std::vector<float> ws = gst.read_f32((p.site + ".wscale").c_str());
         if ((int64_t) ws.size() != p.wscale->ne[0]) {
@@ -1399,6 +1566,15 @@ std::unique_ptr<SmolVLAModelArch> smolvla_load_impl(ggml_type weight_dtype,
             return nullptr;
         }
         ggml_backend_tensor_set(p.wscale, ws.data(), 0, ws.size() * sizeof(float));
+        if (p.ascale) {
+            const std::vector<float> as = gst.read_f32((p.site + ".ascale").c_str());
+            if ((int64_t) as.size() != p.ascale->ne[0]) {
+                std::fprintf(stderr, "vla(smolvla): %s.ascale has %zu entries, expected %lld\n",
+                             p.site.c_str(), as.size(), (long long) p.ascale->ne[0]);
+                return nullptr;
+            }
+            ggml_backend_tensor_set(p.ascale, as.data(), 0, as.size() * sizeof(float));
+        }
     }
 
     {
@@ -1589,7 +1765,25 @@ std::vector<float> predict_impl(SmolVLAModelArch* m, const Inputs& in) {
         ggml_tensor * hv = m->vit.embed_conv(VC, t_px, m->vit_patch, grid);
         // build_siglip_layer is EncStack's block op for op, so the fused
         // (bit-identical) blocks stand in for it.
-        if (m->fused_ops && !vla::flash_attn_enabled())
+        // EncStack's fused block also has a flash-attention form (K/V written
+        // F16, the type the CUDA FA kernel converts F32 K/V to anyway), so the
+        // fused glue (LN affine, bias+residual, bias+GELU, QKV head layout) is
+        // used with flash too. VLA_SMOLVLA_VIT_FUSED_FA=0 restores the old
+        // unfused flash path for A/B checks.
+        static const bool vit_fused_fa = [] {
+            const char * e = std::getenv("VLA_SMOLVLA_VIT_FUSED_FA");
+            return !(e && std::strcmp(e, "0") == 0);
+        }();
+        m->vit.enc.cfg.flash_attn = vla::flash_attn_enabled();
+        if (!m->vit_fq.empty()) {
+            for (size_t li = 0; li < m->vit.enc.blk.size(); ++li) {
+                const auto & f = m->vit_fq[li];
+                hv = f.q ? build_siglip_layer_fq(VC, m->vit.enc.cfg, m->vit.enc.blk[li], f.q, f.k, f.v, f.o, f.fc1, f.fc2,
+                                                 hv, n_patches, m->fused_ops)
+                         : (m->fused_ops ? m->vit.enc.block(VC, m->vit.enc.blk[li], hv, n_patches, 1)
+                                         : build_siglip_layer(VC, m->vit.enc.cfg, m->vit.enc.blk[li], hv, n_patches));
+            }
+        } else if (m->fused_ops && (!vla::flash_attn_enabled() || vit_fused_fa))
             hv = m->vit.enc.build(VC, hv, n_patches);
         else
             for (const EncBlockW & w : m->vit.enc.blk)
@@ -1597,7 +1791,8 @@ std::vector<float> predict_impl(SmolVLAModelArch* m, const Inputs& in) {
         ggml_tensor * shuf = layer_norm(VC, hv, m->vit.post_ln_w, m->vit.post_ln_b, m->vit.enc.cfg.ln_eps);
         shuf = ggml_cont(VC, ggml_permute(VC, ggml_reshape_3d(VC, shuf, H*s, grid/s, grid), 0, 2, 1, 3));
         shuf = ggml_cont(VC, ggml_permute(VC, ggml_reshape_3d(VC, shuf, c4, grid/s, grid/s), 0, 2, 1, 3));
-        ggml_tensor * img_embeds = ggml_mul_mat(VC, m->mm_fc, ggml_reshape_2d(VC, shuf, c4, K));
+        ggml_tensor * img_embeds = m->mm_fq ? vla::fq_linear(VC, m->mm_fq, ggml_reshape_2d(VC, shuf, c4, K))
+                                            : ggml_mul_mat(VC, m->mm_fc, ggml_reshape_2d(VC, shuf, c4, K));
         ggml_set_output(img_embeds);
         ggml_cgraph * gA = ggml_new_graph_custom(VC, 8192, false);
         ggml_build_forward_expand(gA, img_embeds);

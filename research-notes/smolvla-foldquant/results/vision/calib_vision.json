@@ -1,0 +1,352 @@
+{
+  "frames": [
+    [
+      1,
+      0
+    ],
+    [
+      1,
+      26
+    ],
+    [
+      1,
+      52
+    ],
+    [
+      1,
+      79
+    ],
+    [
+      1,
+      105
+    ],
+    [
+      1,
+      132
+    ],
+    [
+      1,
+      158
+    ],
+    [
+      1,
+      185
+    ],
+    [
+      1,
+      211
+    ],
+    [
+      1,
+      238
+    ],
+    [
+      1,
+      264
+    ],
+    [
+      1,
+      291
+    ],
+    [
+      1,
+      317
+    ],
+    [
+      1,
+      344
+    ],
+    [
+      1,
+      370
+    ],
+    [
+      1,
+      397
+    ],
+    [
+      1,
+      423
+    ],
+    [
+      1,
+      450
+    ],
+    [
+      1,
+      476
+    ],
+    [
+      1,
+      503
+    ],
+    [
+      1,
+      529
+    ],
+    [
+      1,
+      556
+    ],
+    [
+      1,
+      582
+    ],
+    [
+      1,
+      609
+    ],
+    [
+      1,
+      635
+    ],
+    [
+      1,
+      662
+    ],
+    [
+      1,
+      688
+    ],
+    [
+      1,
+      715
+    ],
+    [
+      1,
+      741
+    ],
+    [
+      1,
+      768
+    ],
+    [
+      0,
+      300
+    ],
+    [
+      0,
+      344
+    ],
+    [
+      0,
+      388
+    ],
+    [
+      0,
+      432
+    ],
+    [
+      0,
+      476
+    ],
+    [
+      0,
+      520
+    ],
+    [
+      0,
+      564
+    ],
+    [
+      0,
+      608
+    ],
+    [
+      0,
+      652
+    ],
+    [
+      0,
+      696
+    ]
+  ],
+  "alpha": 0.4,
+  "alpha_ascale": 0.5,
+  "sites": {
+    "L0_qkv": {
+      "act_outlier": 9.28,
+      "act_outlier_after_sq": 6.41
+    },
+    "L0_fc1": {
+      "act_outlier": 12.38,
+      "act_outlier_after_sq": 8.0
+    },
+    "L0_fc2": {
+      "act_outlier": 5.2,
+      "act_outlier_after_sq": 4.15
+    },
+    "L0_o": {
+      "act_outlier": 6.01
+    },
+    "L1_qkv": {
+      "act_outlier": 6.57,
+      "act_outlier_after_sq": 6.16
+    },
+    "L1_fc1": {
+      "act_outlier": 6.1,
+      "act_outlier_after_sq": 4.24
+    },
+    "L1_fc2": {
+      "act_outlier": 3.45,
+      "act_outlier_after_sq": 3.39
+    },
+    "L1_o": {
+      "act_outlier": 3.56
+    },
+    "L2_qkv": {
+      "act_outlier": 7.34,
+      "act_outlier_after_sq": 4.51
+    },
+    "L2_fc1": {
+      "act_outlier": 6.29,
+      "act_outlier_after_sq": 3.46
+    },
+    "L2_fc2": {
+      "act_outlier": 3.31,
+      "act_outlier_after_sq": 2.98
+    },
+    "L2_o": {
+      "act_outlier": 3.01
+    },
+    "L3_qkv": {
+      "act_outlier": 6.43,
+      "act_outlier_after_sq": 4.37
+    },
+    "L3_fc1": {
+      "act_outlier": 6.62,
+      "act_outlier_after_sq": 3.27
+    },
+    "L3_fc2": {
+      "act_outlier": 3.14,
+      "act_outlier_after_sq": 3.59
+    },
+    "L3_o": {
+      "act_outlier": 3.16
+    },
+    "L4_qkv": {
+      "act_outlier": 6.71,
+      "act_outlier_after_sq": 4.26
+    },
+    "L4_fc1": {
+      "act_outlier": 6.54,
+      "act_outlier_after_sq": 3.26
+    },
+    "L4_fc2": {
+      "act_outlier": 5.81,
+      "act_outlier_after_sq": 5.66
+    },
+    "L4_o": {
+      "act_outlier": 2.9
+    },
+    "L5_qkv": {
+      "act_outlier": 5.16,
+      "act_outlier_after_sq": 4.1
+    },
+    "L5_fc1": {
+      "act_outlier": 6.13,
+      "act_outlier_after_sq": 8.07
+    },
+    "L5_fc2": {
+      "act_outlier": 19.73,
+      "act_outlier_after_sq": 11.52
+    },
+    "L5_o": {
+      "act_outlier": 4.12
+    },
+    "L6_qkv": {
+      "act_outlier": 5.32,
+      "act_outlier_after_sq": 4.11
+    },
+    "L6_fc1": {
+      "act_outlier": 4.94,
+      "act_outlier_after_sq": 4.09
+    },
+    "L6_fc2": {
+      "act_outlier": 6.49,
+      "act_outlier_after_sq": 6.8
+    },
+    "L6_o": {
+      "act_outlier": 2.87
+    },
+    "L7_qkv": {
+      "act_outlier": 5.08,
+      "act_outlier_after_sq": 4.52
+    },
+    "L7_fc1": {
+      "act_outlier": 4.92,
+      "act_outlier_after_sq": 3.84
+    },
+    "L7_fc2": {
+      "act_outlier": 4.63,
+      "act_outlier_after_sq": 5.76
+    },
+    "L7_o": {
+      "act_outlier": 2.94
+    },
+    "L8_qkv": {
+      "act_outlier": 5.75,
+      "act_outlier_after_sq": 3.94
+    },
+    "L8_fc1": {
+      "act_outlier": 3.89,
+      "act_outlier_after_sq": 2.22
+    },
+    "L8_fc2": {
+      "act_outlier": 3.31,
+      "act_outlier_after_sq": 3.68
+    },
+    "L8_o": {
+      "act_outlier": 2.86
+    },
+    "L9_qkv": {
+      "act_outlier": 6.03,
+      "act_outlier_after_sq": 4.07
+    },
+    "L9_fc1": {
+      "act_outlier": 2.98,
+      "act_outlier_after_sq": 1.87
+    },
+    "L9_fc2": {
+      "act_outlier": 4.12,
+      "act_outlier_after_sq": 2.5
+    },
+    "L9_o": {
+      "act_outlier": 2.44
+    },
+    "L10_qkv": {
+      "act_outlier": 6.88,
+      "act_outlier_after_sq": 4.57
+    },
+    "L10_fc1": {
+      "act_outlier": 2.7,
+      "act_outlier_after_sq": 1.87
+    },
+    "L10_fc2": {
+      "act_outlier": 5.06,
+      "act_outlier_after_sq": 2.45
+    },
+    "L10_o": {
+      "act_outlier": 2.25
+    },
+    "L11_qkv": {
+      "act_outlier": 7.49,
+      "act_outlier_after_sq": 4.08
+    },
+    "L11_fc1": {
+      "act_outlier": 2.84,
+      "act_outlier_after_sq": 2.16
+    },
+    "L11_fc2": {
+      "act_outlier": 12.56,
+      "act_outlier_after_sq": 9.02
+    },
+    "L11_o": {
+      "act_outlier": 3.78
+    },
+    "conn": {
+      "act_outlier": 4.43,
+      "act_outlier_after_sq": 2.33
+    }
+  }
+}

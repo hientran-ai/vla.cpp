@@ -280,6 +280,16 @@ cudaError_t launch_gemm_mma(const GemmArgs & g, int variant, cudaStream_t stream
             // GEMM time), and W8 past 512 rows takes 128x128x128 with 64x64 warp tiles
             // (variant 18; pi0.5 2 views: prefill GEMMs 73 -> 54 ms).
             variant = g.N % 128 != 0 ? 3 : (g.wbits == 8 && g.M >= 512) ? 18 : 17;
+            // SmolVLA vision on an RTX 3060 Laptop (30 SMs, research extension): with
+            // M = 1024 rows a 128x128 tile leaves N = 768 at 48 CTAs (1.6 waves);
+            // 128x64 with 2 stages (variant 9, 2 CTAs/SM) fills the GPU better.
+            // VLA_FQ_MMA_BIG_NARROW=<n> overrides for sweeps (-1 = off).
+            static const int big_narrow = [] {
+                const char * e = std::getenv("VLA_FQ_MMA_BIG_NARROW");
+                return e && *e ? std::atoi(e) : 9;
+            }();
+            if (g.wbits == 8 && g.M >= 512 && g.N <= 1024 && big_narrow >= 0)
+                variant = big_narrow;
         } else {
             variant = g.N <= 3072 ? 0 : 1;
         }
