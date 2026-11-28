@@ -1,0 +1,12 @@
+{
+  "out": "vit-sq3t.gguf",
+  "vision_sites": 73,
+  "ascale_sites": 13,
+  "bits": {
+    "4": 0,
+    "8": 73
+  },
+  "weight_rel_err_mean": 0.00794068781327303,
+  "weight_rel_err_max": 0.009584905579686165,
+  "bytes": 478154752
+}
